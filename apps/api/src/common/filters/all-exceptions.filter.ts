@@ -52,8 +52,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
         error = 'ForeignKeyViolation';
       }
     } else if (exception instanceof Error) {
+      const safeUrl = request.originalUrl.replace(
+        /([?&](?:token|access_token|refresh_token|code|key)=)[^&]*/gi,
+        '$1[redacted]',
+      );
       this.logger.error(
-        `Unhandled error on ${request.method} ${request.originalUrl}: ${exception.message}`,
+        `Unhandled error on ${request.method} ${safeUrl}: ${exception.message}`,
         exception.stack,
       );
     }

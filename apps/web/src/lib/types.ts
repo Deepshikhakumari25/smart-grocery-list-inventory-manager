@@ -161,6 +161,28 @@ export interface Store {
   id: string;
   name: string;
   address?: string | null;
+  location?: string | null;
+  aisles?: StoreAisle[];
+  itemMappings?: StoreItemMapping[];
+  _count?: { itemMappings?: number; priceHistory?: number; aisles?: number };
+}
+
+export interface StoreAisle {
+  id: string;
+  storeId?: string;
+  name: string;
+  sortOrder?: number;
+}
+
+export interface StoreItemMapping {
+  id: string;
+  storeId: string;
+  itemId: string;
+  aisleId?: string | null;
+  storeSku?: string | null;
+  notes?: string | null;
+  aisle?: StoreAisle | null;
+  item?: { id: string; name: string; category?: string | null };
 }
 
 export interface PriceHistoryEntry {

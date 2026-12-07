@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, Modal, Field, fmtQty } from '@/components/ui';
 import { api } from '@/lib/api';
+import { enqueueMutation } from '@/lib/offline';
 import { useRealtime } from '@/lib/realtime';
 import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
@@ -16,9 +17,20 @@ function EntryRow({ entry, listId, onChanged }: { entry: GroceryEntry; listId: s
   const pending = entry.status === 'PENDING';
 
   const toggle = async () => {
+    const desired = !entry.checked;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      // Queue the absolute checked state — idempotent on replay.
+      await enqueueMutation({
+        method: 'PATCH',
+        path: `/grocery-lists/${listId}/entries/${entry.id}/check`,
+        body: { checked: desired },
+      });
+      toast('Saved locally — will sync when you\'re back online');
+      return;
+    }
     try {
       await api(`/grocery-lists/${listId}/entries/${entry.id}/check`, {
-        method: 'PATCH', body: { checked: !entry.checked },
+        method: 'PATCH', body: { checked: desired },
       });
       onChanged();
     } catch (e: any) { toast(e.message, 'error'); }
@@ -111,15 +123,22 @@ function ListDetail({ listId }: { listId: string }) {
   const quickAdd = async () => {
     if (!form.text.trim()) return;
     setBusy(true);
+    const payload = { text: form.text.trim(), quantity: Number(form.quantity) || 1, unit: form.unit };
     try {
-      await api(`/grocery-lists/${listId}/quick-add`, {
-        method: 'POST',
-        body: { text: form.text.trim(), quantity: Number(form.quantity) || 1, unit: form.unit },
-      });
-      toast('Added to list');
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await enqueueMutation({
+          method: 'POST',
+          path: `/grocery-lists/${listId}/quick-add`,
+          body: payload,
+        });
+        toast('Saved locally — will sync when you\'re back online');
+      } else {
+        await api(`/grocery-lists/${listId}/quick-add`, { method: 'POST', body: payload });
+        toast('Added to list');
+      }
       setShowAdd(false);
       setForm({ text: '', quantity: 1, unit: 'PIECE', itemId: '' });
-      load();
+      if (navigator.onLine) load();
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   };

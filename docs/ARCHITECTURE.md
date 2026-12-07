@@ -52,12 +52,20 @@ delivery workers under `notifications/workers/`, BullMQ
 - `components/AppShell.tsx` — sidebar nav + topbar + unread badge + SSE-driven refresh (`lib/realtime.ts`).
 - `components/ui.tsx` — Card/Modal/Field/Badge/EmptyState/table helpers.
 - `app/` — routes: `/` dashboard, `/inventory`, `/expiry`, `/grocery`(+`/[id]`),
-  `/suggestions`, `/recipes`, `/prices`, `/receipts`, `/scan`,
+  `/suggestions`, `/recipes`, `/prices`, `/stores`, `/receipts`, `/scan`,
   `/notifications`, `/household`, `/analytics`, `/activity`, `/settings`,
   `/login`, `/register`, `/offline`.
-- `public/sw.js` — service worker: network-first navigations & API GETs with
-  cache fallback, cache-first static assets, `/offline` fallback page.
+- `lib/offline.ts` — IndexedDB mutation outbox: offline grocery-list writes are
+  queued with idempotency keys and flushed on reconnect; the topbar surfaces
+  Online/Offline + pending/failed counts (`initOfflineSync` in AppShell).
+- `lib/realtime.ts` — singleton SSE client per household (see below).
+- `public/sw.js` — service worker (v2): network-first navigations & API GETs
+  with cache fallback, cache-first static assets, `/offline` fallback page.
+  The `/realtime/` SSE stream is excluded from interception — caching an
+  infinite response destabilized the worker and aborted unrelated API fetches.
   Registered by `components/ServiceWorkerRegister.tsx`.
+- `public/icon-192.png`, `icon-512.png` — generated PNG icons referenced by
+  `manifest.webmanifest` (any + maskable purposes).
 
 ## Testing
 
@@ -89,6 +97,13 @@ delivery workers under `notifications/workers/`, BullMQ
   respects `digestHourUtc` in the household timezone. Queue stats are exposed
   via `GET /api/v1/health` (`queue.stats`).
 - PaddleOCR provider optional; default `lightweight` handles text receipts.
-- Store/aisle API verified complete: `stores` CRUD + `aisles` CRUD +
+- Store/aisle API + UI complete: `stores` CRUD + `aisles` CRUD +
   `PUT /stores/:storeId/items/:itemId/aisle` mapping, all household-scoped.
-  Frontend UI for store-aisle management is deferred to Master Prompt 2.
+  Frontend: `/stores` page (store list/detail, aisle CRUD, item→aisle mapping
+  with search) — Master Prompt 2.
+- Offline mutations: grocery quick-add/checklist writes made while offline are
+  stored in IndexedDB (`sg-outbox`) with idempotency keys, retried with
+  backoff on reconnect, and surfaced as pending/failed in the topbar.
+- Auth bootstrap resilience: transient `/auth/me` failures (incl. requests
+  aborted during navigation) are retried twice before giving up; tokens are
+  only cleared on a definitive 401.

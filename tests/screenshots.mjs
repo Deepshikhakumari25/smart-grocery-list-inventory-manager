@@ -1,6 +1,14 @@
 // Screenshot automation for Smart Grocery PWA.
 // Captures genuine screenshots from the running app (web :3100, api :4100).
 // Usage: node screenshots.mjs   (expects services already running)
+//
+// Output layout (Master Prompt 2 spec):
+//   screenshots/desktop/   01..16 numbered desktop captures @1440x900
+//   screenshots/mobile/    01..05 numbered mobile captures @390x844
+//   screenshots/features/  functional-state captures
+//   screenshots/github/    social-preview.png
+//   portfolio/linkedin/    linkedin-project-1200x627.png + feature cards
+//   portfolio/instagram/   slide-1..7.png @1080x1350
 
 import { chromium } from 'playwright';
 import { mkdirSync } from 'fs';
@@ -29,42 +37,66 @@ const shot = async (page, path, name, opts = {}) => {
 };
 
 async function login(page) {
-  await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
   await page.fill('input[type="email"]', EMAIL);
   await page.fill('input[type="password"]', PASSWORD);
-  await page.click('button[type="submit"], button.btn');
-  await page.waitForURL(`${BASE}/`, { timeout: 20000 });
-  await page.waitForTimeout(1500);
+  await page.click('button.btn');
+  await page.waitForURL(`${BASE}/`, { timeout: 25000 });
+  await page.waitForTimeout(2000);
 }
 
+const goto = async (page, path, ms = 2000) => {
+  await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(ms);
+};
+
+// Spec-ordered desktop pages (login/register captured separately, logged-out).
 const DESKTOP_PAGES = [
-  ['dashboard.png', '/'],
-  ['inventory.png', '/inventory'],
-  ['inventory-lowstock.png', '/inventory?filter=low'],
-  ['expiry.png', '/expiry'],
-  ['grocery-lists.png', '/grocery'],
-  ['suggestions.png', '/suggestions'],
-  ['recipes.png', '/recipes'],
-  ['prices.png', '/prices'],
-  ['receipts.png', '/receipts'],
-  ['scan-barcode.png', '/scan'],
-  ['notifications.png', '/notifications'],
-  ['household.png', '/household'],
-  ['analytics.png', '/analytics'],
+  ['03-dashboard.png', '/'],
+  ['04-inventory.png', '/inventory'],
+  ['06-grocery-list.png', '/grocery'],
+  ['07-restock-suggestions.png', '/suggestions'],
+  ['08-expiry-alerts.png', '/expiry'],
+  ['09-recipes.png', '/recipes'],
+  ['10-barcode-scanner.png', '/scan'],
+  ['11-receipt-ocr.png', '/receipts'],
+  ['12-price-comparison.png', '/prices'],
+  ['13-analytics.png', '/analytics'],
+  ['14-household-management.png', '/household'],
+  ['15-notifications.png', '/notifications'],
+  ['16-store-and-aisle-management.png', '/stores'],
+];
+
+// Extra desktop captures (kept for portfolio flexibility)
+const DESKTOP_EXTRA = [
   ['activity.png', '/activity'],
   ['settings.png', '/settings'],
+  ['inventory-lowstock.png', '/inventory?filter=low'],
 ];
 
 const MOBILE_PAGES = [
-  ['mobile-dashboard.png', '/'],
-  ['mobile-inventory.png', '/inventory'],
-  ['mobile-grocery.png', '/grocery'],
-  ['mobile-suggestions.png', '/suggestions'],
+  ['01-mobile-dashboard.png', '/'],
+  ['02-mobile-inventory.png', '/inventory'],
+  ['03-mobile-grocery-list.png', '/grocery'],
+  ['04-mobile-suggestions.png', '/suggestions'],
+  ['05-mobile-notifications.png', '/notifications'],
+];
+
+const MOBILE_EXTRA = [
   ['mobile-scan.png', '/scan'],
 ];
 
 async function main() {
   const browser = await chromium.launch();
+
+  // ---------- Logged-out pages ----------
+  const pub = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const pubPage = await pub.newPage();
+  await pubPage.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
+  await shot(pubPage, DIRS.desktop, '01-login.png');
+  await pubPage.goto(`${BASE}/register`, { waitUntil: 'domcontentloaded' });
+  await shot(pubPage, DIRS.desktop, '02-register.png');
+  await pub.close();
 
   // ---------- Desktop ----------
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -75,31 +107,49 @@ async function main() {
   await login(page);
 
   for (const [name, path] of DESKTOP_PAGES) {
-    await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' }).catch(() => {});
+    await goto(page, path);
+    await shot(page, DIRS.desktop, name);
+  }
+  for (const [name, path] of DESKTOP_EXTRA) {
+    await goto(page, path);
     await shot(page, DIRS.desktop, name);
   }
 
-  // Grocery list detail (first active list)
-  await page.goto(`${BASE}/grocery`, { waitUntil: 'networkidle' });
+  // 05 — inventory lot details: open first item's detail modal
+  await goto(page, '/inventory');
+  const itemRow = page.locator('tbody tr').first();
+  if (await itemRow.count()) {
+    await itemRow.click();
+    await page.waitForTimeout(1500);
+    await shot(page, DIRS.desktop, '05-inventory-lot-details.png');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  } else {
+    await shot(page, DIRS.desktop, '05-inventory-lot-details.png', { wait: 500 });
+  }
+
+  // Grocery list detail
+  await goto(page, '/grocery');
   const firstList = page.locator('tbody tr.clickable').first();
   if (await firstList.count()) {
     await firstList.click();
     await page.waitForTimeout(1500);
-    await shot(page, DIRS.desktop, 'grocery-list-detail.png');
+    await shot(page, DIRS.desktop, '06-grocery-list-detail.png');
     await shot(page, DIRS.features, 'feature-grocery-checklist.png');
   }
 
   // Feature shots: modals & interactions
-  await page.goto(`${BASE}/inventory`, { waitUntil: 'networkidle' });
+  await goto(page, '/inventory');
   const addBtn = page.locator('button:has-text("Add item")').first();
   if (await addBtn.count()) {
     await addBtn.click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(700);
     await shot(page, DIRS.features, 'feature-add-item-modal.png');
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
   }
 
-  await page.goto(`${BASE}/receipts`, { waitUntil: 'networkidle' });
+  await goto(page, '/receipts');
   const receiptRow = page.locator('tbody tr.clickable').first();
   if (await receiptRow.count()) {
     await receiptRow.click();
@@ -110,7 +160,7 @@ async function main() {
     await shot(page, DIRS.features, 'feature-receipts-empty.png');
   }
 
-  await page.goto(`${BASE}/suggestions`, { waitUntil: 'networkidle' });
+  await goto(page, '/suggestions');
   const forecastTab = page.locator('.tabs button:has-text("forecast")');
   if (await forecastTab.count()) {
     await forecastTab.click();
@@ -124,14 +174,31 @@ async function main() {
     await shot(page, DIRS.features, 'feature-recipe-matches.png');
   }
 
-  // Login & register pages (logged-out look) — open in fresh context
-  const pub = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const pubPage = await pub.newPage();
-  await pubPage.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
-  await shot(pubPage, DIRS.desktop, 'login.png');
-  await pubPage.goto(`${BASE}/register`, { waitUntil: 'networkidle' });
-  await shot(pubPage, DIRS.desktop, 'register.png');
-  await pub.close();
+  // Store & aisle mapping detail
+  await goto(page, '/stores');
+  const storeItem = page.locator('.check-item').first();
+  if (await storeItem.count()) {
+    await storeItem.click();
+    await page.waitForTimeout(1500);
+    await shot(page, DIRS.features, 'feature-store-aisle-mapping.png');
+  }
+
+  // Notification preferences modal
+  await goto(page, '/notifications');
+  const prefsBtn = page.locator('button:has-text("Preferences")');
+  if (await prefsBtn.count()) {
+    await prefsBtn.click();
+    await page.waitForTimeout(800);
+    await shot(page, DIRS.features, 'feature-notification-prefs.png');
+    await page.keyboard.press('Escape');
+  }
+
+  // Offline mode indicator (context goes offline; app shows Offline badge)
+  await ctx.setOffline(true);
+  await page.waitForTimeout(1500);
+  await shot(page, DIRS.features, 'feature-offline-mode.png');
+  await ctx.setOffline(false);
+  await page.waitForTimeout(1500);
 
   // ---------- Mobile ----------
   const mctx = await browser.newContext({
@@ -144,13 +211,17 @@ async function main() {
   const mp = await mctx.newPage();
   await login(mp);
   for (const [name, path] of MOBILE_PAGES) {
-    await mp.goto(`${BASE}${path}`, { waitUntil: 'networkidle' }).catch(() => {});
+    await goto(mp, path, 1800);
+    await shot(mp, DIRS.mobile, name);
+  }
+  for (const [name, path] of MOBILE_EXTRA) {
+    await goto(mp, path, 1800);
     await shot(mp, DIRS.mobile, name);
   }
   await mctx.close();
 
   // ---------- GitHub social preview (uses real dashboard screenshot) ----------
-  const dashPath = join(DIRS.desktop, 'dashboard.png');
+  const dashPath = join(DIRS.desktop, '03-dashboard.png');
   const gh = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await gh.setContent(`
     <html><body style="margin:0">
@@ -158,11 +229,11 @@ async function main() {
         <div style="flex:1;padding:60px;display:flex;flex-direction:column;justify-content:center">
           <div style="font-size:26px;font-weight:700;margin-bottom:14px">🧺 Smart Grocery List & Inventory Manager</div>
           <div style="font-size:17px;line-height:1.6;color:#d1fae5;max-width:520px">
-            AI-enabled pantry tracking with FEFO expiry alerts, smart restock
-            predictions, recipe matching, price comparison and receipt OCR —
-            Next.js PWA · NestJS · FastAPI · PostgreSQL · Redis/BullMQ.
+            Household inventory, FEFO expiry alerts, smart restock suggestions,
+            recipe matching, price history, receipt OCR and aisle-based store
+            planning — installable offline-first PWA with live household sync.
           </div>
-          <div style="margin-top:26px;font-size:14px;color:#86efac">nestjs · fastapi · prisma · postgres · redis · bullmq · pwa · ocr</div>
+          <div style="margin-top:26px;font-size:14px;color:#86efac">next.js pwa · nestjs · fastapi · prisma · postgres · redis/bullmq · sse · ocr</div>
         </div>
         <div style="width:560px;height:630px;overflow:hidden;position:relative">
           <img src="file:///${dashPath.replace(/\\\\/g, '/')}" style="position:absolute;top:-40px;right:-30px;width:640px;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.15)"/>
@@ -174,11 +245,16 @@ async function main() {
   console.log('✓ social-preview.png');
   await gh.close();
 
-  // ---------- LinkedIn 1200x627 ----------
-  const li = await browser.newPage({ viewport: { width: 1200, height: 627 } });
-  await li.setContent(`
+  // ---------- LinkedIn 1200x627 project overview ----------
+  const liCard = (inner) => `
     <html><body style="margin:0">
       <div style="width:1200px;height:627px;display:flex;background:#0f172a;font-family:Segoe UI,sans-serif;color:#fff;overflow:hidden">
+        ${inner}
+      </div>
+    </body></html>`;
+
+  const li = await browser.newPage({ viewport: { width: 1200, height: 627 } });
+  await li.setContent(liCard(`
         <div style="flex:1.1;padding:56px;display:flex;flex-direction:column;justify-content:center">
           <div style="display:flex;align-items:center;gap:14px;margin-bottom:22px">
             <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#16a34a,#22c55e);display:grid;place-items:center;font-size:28px">🧺</div>
@@ -186,66 +262,91 @@ async function main() {
           </div>
           <div style="font-size:34px;font-weight:800;line-height:1.2;margin-bottom:18px">Never guess what's in your pantry again.</div>
           <div style="font-size:16px;line-height:1.7;color:#94a3b8;max-width:560px">
-            Full-stack inventory manager: lot-level FEFO tracking, expiry alerts,
-            AI restock predictions, recipe matching, multi-store price history,
-            receipt OCR via FastAPI, and an installable offline-first PWA.
+            Full-stack household inventory manager: lot-level FEFO tracking, expiry
+            alerts, statistical restock forecasts, recipe matching, multi-store
+            price history, aisle-based store planning, receipt OCR and real-time
+            sync — all inside an installable offline-first PWA.
           </div>
           <div style="margin-top:30px;display:flex;gap:10px;flex-wrap:wrap">
-            ${['Next.js 16 PWA','NestJS 11','FastAPI','Prisma + PostgreSQL','Redis + BullMQ','Receipt OCR','Barcode lookup','Jest + Pytest + Playwright'].map(t => `<span style="background:#1e293b;border:1px solid #334155;border-radius:999px;padding:7px 14px;font-size:13px">${t}</span>`).join('')}
+            ${['Next.js 16 PWA', 'NestJS 11', 'FastAPI', 'Prisma + PostgreSQL', 'Redis + BullMQ', 'SSE realtime', 'Receipt OCR', 'Playwright'].map((t) => `<span style="background:#1e293b;border:1px solid #334155;border-radius:999px;padding:7px 14px;font-size:13px">${t}</span>`).join('')}
           </div>
         </div>
         <div style="flex:1;height:627px;overflow:hidden;position:relative;background:linear-gradient(160deg,#14532d,#166534)">
           <img src="file:///${dashPath.replace(/\\\\/g, '/')}" style="position:absolute;top:30px;left:30px;width:660px;border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.45)"/>
-        </div>
-      </div>
-    </body></html>`);
+        </div>`));
   await li.waitForTimeout(800);
   await li.screenshot({ path: join(DIRS.linkedin, 'linkedin-project-1200x627.png') });
   console.log('✓ linkedin-project-1200x627.png');
+
+  // Additional LinkedIn feature cards (1200x627 each)
+  const liFeatures = [
+    ['linkedin-dashboard-1200x627.png', '03-dashboard.png', '📊', 'Live household dashboard', 'Real metrics only: inventory value, low stock, expiry buckets, pending grocery items, waste ratio and recent activity — synced in real time over SSE.'],
+    ['linkedin-inventory-1200x627.png', '04-inventory.png', '📦', 'Lot-level inventory with FEFO', 'Every stock lot carries quantity, cost, expiry and store. Usable vs expired stock is computed automatically so nothing silently spoils.'],
+    ['linkedin-suggestions-1200x627.png', '07-restock-suggestions.png', '✨', 'Smart restock & expiry engine', 'Low-stock rules plus statistical run-out forecasts from real consumption history — recommendations clearly separated from facts.'],
+    ['linkedin-analytics-1200x627.png', '13-analytics.png', '📈', 'Analytics without invented metrics', 'Consumption trends, expiry/waste analysis and restock patterns built strictly on recorded household data.'],
+    ['linkedin-ocr-1200x627.png', '11-receipt-ocr.png', '🧾', 'Receipt OCR import pipeline', 'FastAPI ingest service extracts receipt line items, then a review-and-confirm flow turns them into inventory and price history.'],
+    ['linkedin-stores-1200x627.png', '16-store-and-aisle-management.png', '🗺️', 'Aisle-based store planning', 'Model each store\'s physical layout and map products to aisles so shopping lists follow the store, not the pantry.'],
+  ];
+  for (const [out, img, icon, title, sub] of liFeatures) {
+    const imgPath = join(DIRS.desktop, img);
+    await li.setContent(liCard(`
+        <div style="flex:1;padding:56px;display:flex;flex-direction:column;justify-content:center">
+          <div style="font-size:64px;margin-bottom:18px">${icon}</div>
+          <div style="font-size:32px;font-weight:800;line-height:1.2;margin-bottom:16px">${title}</div>
+          <div style="font-size:16px;line-height:1.7;color:#94a3b8;max-width:540px">${sub}</div>
+          <div style="margin-top:26px;font-size:13px;color:#16a34a;font-weight:700">Smart Grocery · Full-stack PWA</div>
+        </div>
+        <div style="flex:1.2;height:627px;overflow:hidden;position:relative;background:#0b1220">
+          <img src="file:///${imgPath.replace(/\\\\/g, '/')}" style="position:absolute;top:20px;left:20px;width:700px;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5)"/>
+        </div>`));
+    await li.waitForTimeout(500);
+    await li.screenshot({ path: join(DIRS.linkedin, out) });
+    console.log('✓', out);
+  }
   await li.close();
 
   // ---------- Instagram: 7 slides 1080x1350 ----------
   const slides = [
     {
       title: 'Smart Grocery List & Inventory Manager',
-      sub: 'AI-enabled pantry & kitchen inventory platform',
-      img: 'dashboard.png', accent: '#16a34a',
+      sub: 'AI-enabled pantry & kitchen inventory platform — track stock, beat expiry, shop smarter.',
+      img: '03-dashboard.png', accent: '#16a34a',
     },
     {
       title: '📦 Lot-level inventory with FEFO',
       sub: 'Every stock lot tracked with expiry, cost & store — usable vs expired stock computed automatically.',
-      img: 'inventory.png', accent: '#0ea5e9',
+      img: '04-inventory.png', accent: '#0ea5e9',
     },
     {
       title: '⏳ Expiry alerts that matter',
-      sub: 'Buckets for expired / 1d / 3d / 7d with notification rules per user.',
-      img: 'expiry.png', accent: '#d97706',
+      sub: 'Buckets for expired / 1d / 3d / 7d with per-user notification rules and live alerts.',
+      img: '08-expiry-alerts.png', accent: '#d97706',
     },
     {
       title: '✨ Smart restock suggestions',
       sub: 'Low-stock detection + statistical run-out forecasts from real consumption history.',
-      img: 'suggestions.png', accent: '#8b5cf6',
+      img: '07-restock-suggestions.png', accent: '#8b5cf6',
     },
     {
-      title: '🧾 Receipt OCR import',
-      sub: 'FastAPI ingest service extracts line items → review → confirm into inventory & price history.',
-      img: 'receipts.png', accent: '#dc2626',
+      title: '🧾 Receipt OCR + barcode lookup',
+      sub: 'FastAPI ingest extracts line items → review → confirm into inventory & price history.',
+      img: '11-receipt-ocr.png', accent: '#dc2626',
     },
     {
-      title: '🍳 Recipe matching',
-      sub: 'See which recipes you can cook now and push missing ingredients to a grocery list.',
-      img: 'recipes.png', accent: '#f59e0b',
+      title: '📈 Analytics & business value',
+      sub: 'Less food waste, full inventory visibility, smarter procurement — all from real household data.',
+      img: '13-analytics.png', accent: '#f59e0b',
     },
     {
       title: '📱 Installable offline-first PWA',
-      sub: 'Next.js 16 · NestJS 11 · FastAPI · PostgreSQL · Redis/BullMQ — open source on GitHub.',
-      img: 'mobile-dashboard.png', accent: '#16a34a', mobile: true,
+      sub: 'Next.js 16 · NestJS 11 · FastAPI · PostgreSQL · Redis/BullMQ · SSE realtime — open source on GitHub.',
+      img: '01-mobile-dashboard.png', accent: '#16a34a', dir: 'mobile', mobile: true,
     },
   ];
 
   for (let i = 0; i < slides.length; i++) {
     const s = slides[i];
-    const imgPath = join(DIRS.desktop, s.img);
+    const imgPath = join(DIRS[s.dir ?? 'desktop'], s.img);
     const fileUrl = `file:///${imgPath.replace(/\\\\/g, '/')}`;
     const pg = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
     await pg.setContent(`

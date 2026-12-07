@@ -6,7 +6,7 @@
  *  - Mutations are never cached; the UI queues them (see lib/offline.ts)
  */
 
-const VERSION = 'sg-v1';
+const VERSION = 'sg-v2';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const API_CACHE = `${VERSION}-api`;
@@ -42,6 +42,11 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Never intercept the SSE stream — it never terminates, and attempting to
+  // cache.put() an infinite response destabilizes the worker and aborts
+  // unrelated API fetches.
+  if (url.pathname.includes('/realtime/')) return;
 
   // API: network-first for reads, cache successful GET responses
   if (url.pathname.includes('/api/')) {

@@ -50,7 +50,7 @@ export class InventoryService {
   ) {
     const normalizedBarcode = this.normalizeBarcode(dto.barcode);
     const minQty = new Decimal(dto.minStockQty ?? 0);
-    if (dto.maxStockQty !== undefined && new Decimal(dto.maxStockQty).lt(minQty)) {
+    if (dto.maxStockQty != null && new Decimal(dto.maxStockQty).lt(minQty)) {
       throw new BadRequestException(
         'maxStockQty cannot be less than minStockQty',
       );
@@ -79,7 +79,7 @@ export class InventoryService {
           defaultUnit: dto.defaultUnit,
           minStockQty: minQty.toDecimalPlaces(3).toNumber(),
           maxStockQty:
-            dto.maxStockQty !== undefined
+            dto.maxStockQty != null
               ? new Decimal(dto.maxStockQty).toDecimalPlaces(3).toNumber()
               : null,
           shelfLifeDays: dto.shelfLifeDays ?? null,
@@ -304,7 +304,7 @@ export class InventoryService {
 
     const nextMin =
       dto.minStockQty !== undefined
-        ? new Decimal(dto.minStockQty)
+        ? new Decimal(dto.minStockQty ?? 0)
         : toDecimal(existing.minStockQty);
     const nextMax =
       dto.maxStockQty === null

@@ -5,10 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   ReactNode,
 } from 'react';
 import {
+  ApiError,
   ApiUser,
   AuthTokens,
   Household,
@@ -55,6 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const bootstrapAttempts = useRef(0);
+
   const bootstrap = useCallback(async () => {
     if (!getAccessToken()) {
       setLoading(false);
@@ -74,10 +78,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setHouseholdIdState(active);
         setHouseholdId(active);
       }
-    } catch {
-      clearTokens();
-    } finally {
+      bootstrapAttempts.current = 0;
       setLoading(false);
+    } catch (e) {
+      // Only drop the session on a definitive auth failure (401). Transient
+      // network/server errors (including requests aborted by navigation) get
+      // a couple of retries before giving up — tokens are preserved either way.
+      if (e instanceof ApiError && e.status === 401) {
+        clearTokens();
+        bootstrapAttempts.current = 0;
+        setLoading(false);
+      } else if (bootstrapAttempts.current < 2) {
+        bootstrapAttempts.current += 1;
+        setTimeout(() => bootstrap(), 2500);
+      } else {
+        setLoading(false);
+      }
     }
   }, [refreshHouseholds]);
 

@@ -22,7 +22,8 @@ export class LoggingInterceptor implements NestInterceptor {
     const res = context.switchToHttp().getResponse<Response>();
     const start = Date.now();
     const method = req.method;
-    const url = req.originalUrl;
+    // Never log credential-bearing query params (e.g. ?token= on the SSE stream).
+    const url = req.originalUrl.replace(/([?&](?:token|access_token|refresh_token|code|key)=)[^&]*/gi, '$1[redacted]');
 
     return next.handle().pipe(
       tap({

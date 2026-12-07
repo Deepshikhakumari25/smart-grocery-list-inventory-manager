@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { useRealtime, RealtimeStatus } from '@/lib/realtime';
+import { initOfflineSync, subscribeOutbox, OutboxStatus } from '@/lib/offline';
 import { useToast } from '@/lib/toast';
 import type { AppNotification } from '@/lib/types';
 
@@ -21,6 +22,7 @@ const NAV: ({ section: string } | { href: string; label: string; icon: string })
   { section: 'Planning' },
   { href: '/recipes', label: 'Recipes', icon: '🍳' },
   { href: '/prices', label: 'Prices', icon: '💰' },
+  { href: '/stores', label: 'Stores & Aisles', icon: '🗺️' },
   { href: '/receipts', label: 'Receipts', icon: '🧾' },
   { href: '/scan', label: 'Scan Barcode', icon: '🔍' },
   { section: 'Household' },
@@ -37,7 +39,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const [outbox, setOutbox] = useState<OutboxStatus>({ online: true, pending: 0, failed: 0 });
   const loadUnread = useRef<() => void>(() => {});
+
+  // Offline outbox: sync on reconnect + surface pending/failed counts.
+  useEffect(() => {
+    initOfflineSync();
+    return subscribeOutbox(setOutbox);
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -135,6 +144,21 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <h1>{currentHousehold?.name ?? 'Smart Grocery'}</h1>
           </div>
           <div className="right">
+            {(!outbox.online || outbox.pending > 0 || outbox.failed > 0) && (
+              <span
+                className="rt-status"
+                title={
+                  !outbox.online
+                    ? 'You are offline — changes are saved locally and will sync on reconnect'
+                    : outbox.failed > 0
+                      ? `${outbox.failed} change(s) failed to sync`
+                      : `${outbox.pending} change(s) waiting to sync`
+                }
+              >
+                <span className={`rt-dot ${outbox.online ? 'warn' : ''}`} />
+                {!outbox.online ? 'Offline' : outbox.failed > 0 ? `${outbox.failed} failed` : `${outbox.pending} pending`}
+              </span>
+            )}
             <span
               className="rt-status"
               title={
