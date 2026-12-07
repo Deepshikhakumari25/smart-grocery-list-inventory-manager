@@ -208,7 +208,61 @@ Migrations: `20261207120402_init` — applied; `prisma migrate status` reports
 6. `git init` + initial commit; GitHub publish if authenticated.
 7. Final quality pass: all test suites, migration check, docker health.
 
-## 9. Key Constraints Going Forward
+## 9. Post-Implementation Update (2026-12-07, same session)
+
+The audit was followed by full implementation. Changes since the audit:
+
+### Fixes applied
+- `apps/ingest/app/tests/test_barcode.py` — corrected invalid EAN-13 test
+  barcode (`8901030895559` → `8901030895555`).
+- `apps/api` — **fixed 17 TypeScript compile errors** that prevented
+  `nest build`/`start` from running at all:
+  - `notifications/dto` & `prices/dto`: wrong relative import
+    `../common/dto/pagination.dto` → `../../common/dto/pagination.dto`.
+  - `inventory/dto`: `ConsumptionType.CONSUME | ConsumptionType.WASTE`
+    namespace misuse → `ConsumptionType`.
+  - `common/guards/household.guard.ts`: unsafe `.trim()` on union type.
+- `apps/web` — **entire Next.js 16 PWA built from scratch** (19 routes):
+  dashboard, inventory+lots, expiry buckets, grocery lists+checklist,
+  suggestions (low-stock/forecast/recipes), recipes, prices, receipt OCR
+  review, barcode scan (camera via BarcodeDetector + manual), notifications
+  +preferences, household/members/invites/stores, analytics, activity,
+  settings, login/register, `/offline` page, `manifest.webmanifest`,
+  `sw.js` service worker (network-first nav/API, cache-first assets).
+- `apps/api/test/api.e2e-spec.ts` — new e2e smoke suite (health, auth
+  guard, login + household-scoped reads): **3/3 pass**.
+- `tests/screenshots.mjs` — Playwright automation; captured **15 desktop
+  (1440×900), 5 mobile (390×844), 5 feature, 1 GitHub social, 1 LinkedIn
+  (1200×627), 7 Instagram slides (1080×1350)** — all verified on disk.
+
+### Test results after implementation
+| Suite | Result |
+|-------|--------|
+| API unit (jest) | 13/13 PASS |
+| API e2e (jest-e2e) | 3/3 PASS |
+| API `nest build` | PASS (previously 17 errors) |
+| Ingest pytest | 11/11 PASS |
+| Web `next build` | PASS — 19 routes type-checked |
+| Playwright screenshots | 34 assets generated |
+
+### Running services (verified)
+- `smart_grocery_postgres` healthy :5435 · `smart_grocery_redis` healthy :6381
+- API :4100 (`/api/v1/health` → ok, DB+BullMQ connected)
+- Ingest :8100 (`/health` → ok, lightweight OCR + openfoodfacts)
+- Web :3100 (Next.js production build)
+
+### Git / GitHub
+- `git init` performed (no prior repo existed); single initial commit
+  `ac37bfb` on `main`.
+- Pushed to **https://github.com/Deepshikhakumari25/smart-grocery-list-inventory-manager** (public).
+
+### Remaining work
+- Docker `app` profile images not rebuilt/verified this session (postgres &
+  redis containers healthy; api/ingest run natively).
+- No WebSocket realtime channel (polling used); store-aisle UI not surfaced;
+  notification delivery is in-app only (BullMQ queue ready for workers).
+
+## 10. Key Constraints Going Forward
 
 - Preserve NestJS/FastAPI architecture and all existing endpoints.
 - Frontend must consume `NEXT_PUBLIC_API_URL` (`http://localhost:4100/api/v1`)
