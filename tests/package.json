@@ -1,0 +1,16 @@
+{
+  "name": "tests",
+  "version": "1.0.0",
+  "description": "- **Part 1** (`apps/api/test/*.e2e-spec.ts` and `apps/ingest/app/tests/`): API integration tests with Supertest against PostgreSQL + Prisma and FastAPI integration tests with Pytest. - **Part 2** (planned here): Playwright browser E2E suite testing the Next.js PWA (`apps/web`) against live `apps/api` and `apps/ingest` services, offline PWA sync, barcode flow, and receipt confirmation UI.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "playwright": "^1.65.2"
+  }
+}

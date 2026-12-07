@@ -1,0 +1,24 @@
+{
+  "name": "@smart-grocery/web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Next.js PWA frontend for Smart Grocery List & Inventory Manager",
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100",
+    "lint": "next lint",
+    "test": "echo \"No unit tests configured for web; E2E lives in /tests (Playwright)\" && exit 0"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.7.2"
+  }
+}

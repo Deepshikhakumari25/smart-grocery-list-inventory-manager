@@ -1,0 +1,95 @@
+name: smart-grocery
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smart_grocery_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pantry_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pantry_dev_pass_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-smart_grocery_db}
+    ports:
+      - "${POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - smart_grocery_pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pantry_user} -d ${POSTGRES_DB:-smart_grocery_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    container_name: smart_grocery_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${REDIS_PORT:-6381}:6379"
+    volumes:
+      - smart_grocery_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 192m
+
+  ingest:
+    build:
+      context: ../apps/ingest
+      dockerfile: Dockerfile
+    container_name: smart_grocery_ingest
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      INGEST_PORT: 8000
+      OCR_PROVIDER: ${OCR_PROVIDER:-lightweight}
+      BARCODE_PROVIDER: ${BARCODE_PROVIDER:-openfoodfacts}
+      OPENFOODFACTS_BASE_URL: ${OPENFOODFACTS_BASE_URL:-https://world.openfoodfacts.org}
+      OPENFOODFACTS_TIMEOUT_MS: ${OPENFOODFACTS_TIMEOUT_MS:-5000}
+      MAX_RECEIPT_FILE_BYTES: ${MAX_RECEIPT_FILE_BYTES:-10485760}
+    ports:
+      - "${INGEST_PORT:-8100}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  api:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    container_name: smart_grocery_api
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ingest:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pantry_user}:${POSTGRES_PASSWORD:-pantry_dev_pass_2026}@postgres:5432/${POSTGRES_DB:-smart_grocery_db}?schema=public
+      REDIS_ENABLED: "true"
+      REDIS_HOST: redis
+      REDIS_PORT_INTERNAL: 6379
+      REDIS_URL: redis://redis:6379
+      INGEST_SERVICE_URL: http://ingest:8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3100}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_me_access_secret_min_32_characters_long}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_secret_min_32_characters_long}
+    ports:
+      - "${API_PORT:-4100}:4000"
+    mem_limit: 512m
+
+volumes:
+  smart_grocery_pgdata:
+  smart_grocery_redisdata:

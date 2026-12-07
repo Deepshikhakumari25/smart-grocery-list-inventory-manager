@@ -1,0 +1,31 @@
+{
+  "name": "smart-grocery-inventory-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI-enabled Smart Grocery List & Inventory Manager monorepo",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run start:dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:ingest": "cd apps/ingest && uvicorn app.main:app --reload --host 0.0.0.0 --port 8100",
+    "build": "npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "build:api": "npm --workspace=apps/api run build",
+    "lint:api": "npm --workspace=apps/api run lint",
+    "test:api": "npm --workspace=apps/api run test",
+    "test:api:e2e": "npm --workspace=apps/api run test:e2e",
+    "test:ingest": "cd apps/ingest && pytest -v",
+    "prisma:generate": "npm --workspace=apps/api run prisma:generate",
+    "prisma:migrate": "npm --workspace=apps/api run prisma:migrate",
+    "prisma:seed": "npm --workspace=apps/api run prisma:seed",
+    "infra:up": "docker compose -p smart-grocery -f infra/docker-compose.yml --env-file .env up -d postgres redis",
+    "infra:down": "docker compose -p smart-grocery -f infra/docker-compose.yml --env-file .env down",
+    "infra:logs": "docker compose -p smart-grocery -f infra/docker-compose.yml --env-file .env logs -f"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
