@@ -111,6 +111,8 @@ model User {
   confirmedReceipts       ReceiptImport[]          @relation("ReceiptConfirmedBy")
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  notificationDeliveries  NotificationDelivery[]
+  pushSubscriptions       PushSubscription[]
   activityLogs            ActivityLog[]
 
   @@map("users")
@@ -155,6 +157,7 @@ model Household {
   receiptImports          ReceiptImport[]
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  pushSubscriptions       PushSubscription[]
   activityLogs            ActivityLog[]
 
   @@map("households")
@@ -512,6 +515,7 @@ model Notification {
 
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
 
   @@unique([householdId, dedupeKey])
   @@index([householdId, userId, readAt, createdAt])
@@ -528,6 +532,8 @@ model NotificationPreference {
   restockSuggestionsEnabled Boolean  @default(true) @map("restock_suggestions_enabled")
   dailyDigestEnabled        Boolean  @default(false) @map("daily_digest_enabled")
   digestHourUtc             Int      @default(8) @map("digest_hour_utc")
+  emailEnabled              Boolean  @default(false) @map("email_enabled")
+  pushEnabled               Boolean  @default(false) @map("push_enabled")
   createdAt                 DateTime @default(now()) @map("created_at")
   updatedAt                 DateTime @updatedAt @map("updated_at")
 
@@ -536,6 +542,45 @@ model NotificationPreference {
 
   @@unique([userId, householdId])
   @@map("notification_preferences")
+}
+
+model NotificationDelivery {
+  id             String    @id @default(uuid()) @db.Uuid
+  notificationId String    @map("notification_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  channel        String    @db.VarChar(24)
+  status         String    @default("PENDING") @db.VarChar(16)
+  idempotencyKey String    @unique @map("idempotency_key") @db.VarChar(200)
+  attempts       Int       @default(0)
+  lastError      String?   @map("last_error") @db.VarChar(500)
+  deliveredAt    DateTime? @map("delivered_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId, channel])
+  @@map("notification_deliveries")
+}
+
+model PushSubscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  householdId String  @map("household_id") @db.Uuid
+  endpoint   String   @db.VarChar(1000)
+  p256dh     String   @db.VarChar(200)
+  auth       String   @db.VarChar(200)
+  userAgent  String?  @map("user_agent") @db.VarChar(300)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, endpoint])
+  @@index([householdId])
+  @@map("push_subscriptions")
 }
 
 model ActivityLog {

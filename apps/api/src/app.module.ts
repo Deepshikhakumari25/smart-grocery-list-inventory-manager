@@ -16,6 +16,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { PricesModule } from './prices/prices.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { ReceiptsModule } from './receipts/receipts.module';
 import { RecipesModule } from './recipes/recipes.module';
 import { StoresModule } from './stores/stores.module';
@@ -40,6 +41,7 @@ import { UsersModule } from './users/users.module';
     }),
     PrismaModule,
     QueueModule,
+    RealtimeModule,
     ActivityModule,
     AuthModule,
     UsersModule,

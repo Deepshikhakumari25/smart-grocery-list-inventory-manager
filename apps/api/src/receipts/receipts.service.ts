@@ -25,6 +25,7 @@ import {
 } from '../common/units/unit-converter';
 import { toDecimal } from '../common/utils/decimal.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { emitHouseholdEvent } from '../realtime/realtime.events';
 import {
   ConfirmReceiptDto,
   CreateManualReceiptDto,
@@ -530,7 +531,7 @@ export class ReceiptsService {
     receiptId: string,
     dto: ConfirmReceiptDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const receipt = await tx.receiptImport.findFirst({
         where: { id: receiptId, householdId },
         include: {
@@ -715,5 +716,19 @@ export class ReceiptsService {
         lots: createdLots,
       };
     });
+
+    emitHouseholdEvent(householdId, 'receipt.confirmed', {
+      entity: 'ReceiptImport',
+      entityId: receiptId,
+      data: { createdLotsCount: result.createdLotsCount },
+    });
+    for (const lot of result.lots) {
+      emitHouseholdEvent(householdId, 'inventory.lot.created', {
+        entity: 'InventoryLot',
+        entityId: lot.id,
+        data: { itemId: lot.itemId },
+      });
+    }
+    return result;
   }
 }

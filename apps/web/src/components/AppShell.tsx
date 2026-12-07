@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, ReactNode } from 'react';
+import { useEffect, useRef, useState, ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
+import { useRealtime, RealtimeStatus } from '@/lib/realtime';
 import { useToast } from '@/lib/toast';
 import type { AppNotification } from '@/lib/types';
 
@@ -36,6 +37,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const loadUnread = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!user) {
@@ -62,10 +64,20 @@ export default function AppShell({ children }: { children: ReactNode }) {
         }
       } catch { /* offline etc. */ }
     };
+    loadUnread.current = load;
     if (user) load();
-    const t = setInterval(load, 60000);
+    // Slow fallback poll — the primary update path is the SSE stream below.
+    const t = setInterval(load, 300000);
     return () => { alive = false; clearInterval(t); };
-  }, [user, pathname]);
+  }, [user]);
+
+  // Realtime: refresh the unread badge on notification/household events.
+  // `realtime.resync` fires on every (re)connect, covering missed events.
+  const rtStatus = useRealtime((event) => {
+    if (event.type.startsWith('notifications.') || event.type === 'realtime.resync') {
+      loadUnread.current();
+    }
+  }, { enabled: !!user && !!householdId });
 
   if (loading || !user) {
     return <div className="empty" style={{ minHeight: '100vh' }}>Loading…</div>;
@@ -123,6 +135,21 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <h1>{currentHousehold?.name ?? 'Smart Grocery'}</h1>
           </div>
           <div className="right">
+            <span
+              className="rt-status"
+              title={
+                rtStatus === 'live'
+                  ? 'Live sync connected'
+                  : rtStatus === 'reconnecting'
+                    ? 'Reconnecting…'
+                    : 'Offline — polling fallback active'
+              }
+            >
+              <span
+                className={`rt-dot ${rtStatus === 'live' ? 'on' : rtStatus === 'reconnecting' ? 'warn' : ''}`}
+              />
+              {rtStatus === 'live' ? 'Live' : rtStatus === 'reconnecting' ? 'Syncing…' : 'Offline'}
+            </span>
             {households.length === 0 && (
               <button className="btn sm" onClick={() => router.push('/household')}>Create household</button>
             )}

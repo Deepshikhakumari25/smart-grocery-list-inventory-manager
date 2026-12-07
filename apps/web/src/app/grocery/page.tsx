@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, Modal, Field } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useRealtime } from '@/lib/realtime';
 import { useToast } from '@/lib/toast';
 import { GroceryList, Paginated } from '@/lib/types';
 
@@ -18,17 +19,29 @@ function GroceryLists() {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!householdId) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const res = await api<Paginated<GroceryList> | GroceryList[]>('/grocery-lists', { query: { limit: 50 } });
       setLists(Array.isArray(res) ? res : res.items ?? []);
-    } catch (e: any) { toast(e.message, 'error'); }
-    finally { setLoading(false); }
+    } catch (e: any) { if (!quiet) toast(e.message, 'error'); }
+    finally { if (!quiet) setLoading(false); }
   }, [householdId, toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useRealtime((event) => {
+    if (
+      event.type.startsWith('grocery.') ||
+      event.type.startsWith('inventory.') ||
+      event.type === 'realtime.resync'
+    ) {
+      loadRef.current(true);
+    }
+  }, { householdId });
 
   const create = async () => {
     if (!name.trim()) return;

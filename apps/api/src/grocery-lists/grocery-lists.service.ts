@@ -22,6 +22,7 @@ import {
 } from '../common/units/unit-converter';
 import { toDecimal } from '../common/utils/decimal.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { emitHouseholdEvent } from '../realtime/realtime.events';
 import {
   AddGroceryEntryDto,
   BulkReceiveGroceryDto,
@@ -47,6 +48,7 @@ export class GroceryListsService {
     userId: string,
     dto: CreateGroceryListDto,
   ) {
+    emitHouseholdEvent(householdId, 'grocery.list.created', { entity: 'GroceryList' });
     return this.prisma.$transaction(async (tx) => {
       const list = await tx.groceryList.create({
         data: {
@@ -211,6 +213,7 @@ export class GroceryListsService {
       throw new NotFoundException('Grocery list not found');
     }
 
+    emitHouseholdEvent(householdId, 'grocery.list.updated', { entity: 'GroceryList' });
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.groceryList.update({
         where: { id: listId },
@@ -258,6 +261,7 @@ export class GroceryListsService {
       );
     });
 
+    emitHouseholdEvent(householdId, 'grocery.list.deleted', { entity: 'GroceryList', entityId: listId });
     return { deleted: true, id: listId };
   }
 
@@ -335,6 +339,7 @@ export class GroceryListsService {
     const quantity = new Decimal(dto.quantity ?? 1);
     const normalizedCustom = dto.customText?.trim() || null;
 
+    emitHouseholdEvent(householdId, 'grocery.entry.added', { entity: 'GroceryList' });
     return this.prisma.$transaction(async (tx) => {
       const existingPending = linkedItem
         ? await tx.groceryEntry.findFirst({
@@ -485,6 +490,7 @@ export class GroceryListsService {
       );
     }
 
+    emitHouseholdEvent(householdId, 'grocery.entry.updated', { entity: 'GroceryEntry', entityId: entryId });
     return this.prisma.groceryEntry.update({
       where: { id: entryId },
       data: {
@@ -539,6 +545,7 @@ export class GroceryListsService {
       );
     });
 
+    emitHouseholdEvent(householdId, 'grocery.entry.deleted', { entity: 'GroceryEntry', entityId: entryId });
     return { deleted: true, id: entryId };
   }
 
@@ -561,6 +568,7 @@ export class GroceryListsService {
       throw new NotFoundException('Grocery entry not found');
     }
 
+    emitHouseholdEvent(householdId, 'grocery.entry.checked', { entity: 'GroceryList' });
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.groceryEntry.update({
         where: { id: entryId },
@@ -595,6 +603,7 @@ export class GroceryListsService {
     entryId: string,
     dto: ReceiveGroceryEntryDto,
   ) {
+    emitHouseholdEvent(householdId, 'grocery.entry.received', { entity: 'GroceryList' });
     return this.prisma.$transaction(async (tx) => {
       const entry = await tx.groceryEntry.findFirst({
         where: {

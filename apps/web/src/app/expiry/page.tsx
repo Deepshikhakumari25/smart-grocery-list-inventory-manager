@@ -1,25 +1,40 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, fmtQty } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useRealtime } from '@/lib/realtime';
+import { useAuth } from '@/lib/auth';
 import { ExpiryBuckets, ExpiringLotInfo } from '@/lib/types';
 
 function ExpiryPage() {
+  const { householdId } = useAuth();
   const [buckets, setBuckets] = useState<ExpiryBuckets | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const b = await api<ExpiryBuckets>('/suggestions/expiring');
       setBuckets(b);
-    } catch { setBuckets(null); }
-    finally { setLoading(false); }
+    } catch { if (!quiet) setBuckets(null); }
+    finally { if (!quiet) setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useRealtime((event) => {
+    if (
+      event.type.startsWith('inventory.') ||
+      event.type.startsWith('receipt.') ||
+      event.type === 'realtime.resync'
+    ) {
+      loadRef.current(true);
+    }
+  }, { householdId });
 
   const Row = ({ l }: { l: ExpiringLotInfo }) => (
     <tr>
@@ -50,7 +65,7 @@ function ExpiryPage() {
     <div className="grid" style={{ gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <p style={{ color: 'var(--muted)', margin: 0 }}>FEFO expiry tracking across all stock lots (next 7 days + already expired).</p>
-        <button className="btn secondary sm" onClick={load}>Refresh</button>
+        <button className="btn secondary sm" onClick={() => load()}>Refresh</button>
       </div>
       {loading ? <Loading /> : !buckets ||
         (buckets.expired.length + buckets.within1Day.length + buckets.within3Days.length + buckets.within7Days.length === 0) ? (

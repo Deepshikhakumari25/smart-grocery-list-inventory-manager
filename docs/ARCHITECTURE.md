@@ -40,15 +40,16 @@ quick-add, check/receive), `suggestions` (low-stock, expiry buckets,
 statistical restock forecasts, recipe match %), `recipes`, `prices`
 (per-store history & comparison), `stores` (+aisles, item mapping),
 `receipts`, `barcode`, `notifications` (+preferences, manual evaluate,
-BullMQ `smart-grocery-notifications` queue), `analytics`, `activity`,
-`households`, `users`, `auth`, `health`.
+delivery workers under `notifications/workers/`, BullMQ
+`smart-grocery-notifications` queue), `realtime` (SSE household sync),
+`analytics`, `activity`, `households`, `users`, `auth`, `health`.
 
 ## Frontend structure (`apps/web/src`)
 
 - `lib/api.ts` — fetch client, token storage, refresh rotation, household header.
 - `lib/auth.tsx` — AuthProvider (user, households, login/register/logout/switch).
 - `lib/types.ts` — API DTO types; `lib/toast.tsx` — toast notifications.
-- `components/AppShell.tsx` — sidebar nav + topbar + unread badge polling.
+- `components/AppShell.tsx` — sidebar nav + topbar + unread badge + SSE-driven refresh (`lib/realtime.ts`).
 - `components/ui.tsx` — Card/Modal/Field/Badge/EmptyState/table helpers.
 - `app/` — routes: `/` dashboard, `/inventory`, `/expiry`, `/grocery`(+`/[id]`),
   `/suggestions`, `/recipes`, `/prices`, `/receipts`, `/scan`,
@@ -68,8 +69,26 @@ BullMQ `smart-grocery-notifications` queue), `analytics`, `activity`,
 
 ## Known gaps / future work
 
-- No WebSocket/SSE realtime channel — clients poll (notifications badge 60s).
-  Consider NestJS WS gateway or SSE for household sync.
-- Notification delivery is in-app only; BullMQ queue ready for email/push worker.
+- Realtime household sync is implemented via SSE (`GET /api/v1/realtime/stream`,
+  `?token=<jwt>&householdId=<id>`; EventSource can't send headers). Domain
+  services emit `emitHouseholdEvent()` after writes; `RealtimeService` fans out
+  per-household with 25s heartbeats. The web client (`lib/realtime.ts`) keeps a
+  singleton EventSource per household, auto-reconnects with token refresh, and
+  emits a `realtime.resync` event on (re)connect so screens refetch REST state.
+  A 5-minute polling fallback covers SSE-unavailable scenarios.
+- Notification delivery workers: `NotificationWorkerService` consumes the
+  BullMQ `smart-grocery-notifications` queue (`notifications:evaluate`,
+  `notifications:scheduler:evaluate` hourly repeatable, `notifications:deliver`)
+  and falls back to in-process local jobs when Redis is down (3-attempt
+  exponential backoff). `NotificationDeliveryService` records every attempt in
+  `notification_deliveries` with unique idempotency keys
+  (`notificationId:userId:channel`) — DELIVERED rows short-circuit retries.
+  Channels: IN_APP (always), EMAIL (SMTP via `SMTP_*` env; SKIPPED with reason
+  when unconfigured), PUSH (Web Push/VAPID via `VAPID_*` env +
+  `push_subscriptions` table; stale 404/410 subs are pruned). Scheduled digest
+  respects `digestHourUtc` in the household timezone. Queue stats are exposed
+  via `GET /api/v1/health` (`queue.stats`).
 - PaddleOCR provider optional; default `lightweight` handles text receipts.
-- Store aisles UI is API-complete but not surfaced in the web UI yet.
+- Store/aisle API verified complete: `stores` CRUD + `aisles` CRUD +
+  `PUT /stores/:storeId/items/:itemId/aisle` mapping, all household-scoped.
+  Frontend UI for store-aisle management is deferred to Master Prompt 2.

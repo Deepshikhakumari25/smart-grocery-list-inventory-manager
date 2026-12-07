@@ -16,6 +16,7 @@ import {
 } from '../common/units/unit-converter';
 import { toDecimal } from '../common/utils/decimal.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { emitHouseholdEvent } from '../realtime/realtime.events';
 import {
   AdjustLotDto,
   ConsumeItemDto,
@@ -66,6 +67,7 @@ export class InventoryService {
       }
     }
 
+    emitHouseholdEvent(householdId, 'inventory.item.created', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.item.create({
         data: {
@@ -319,6 +321,7 @@ export class InventoryService {
       );
     }
 
+    emitHouseholdEvent(householdId, 'inventory.item.updated', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.item.update({
         where: { id: itemId },
@@ -406,6 +409,7 @@ export class InventoryService {
           tx,
         );
       });
+      emitHouseholdEvent(householdId, 'inventory.item.archived', { entity: 'Item', entityId: itemId });
       return { archived: true, id: itemId };
     }
 
@@ -430,6 +434,7 @@ export class InventoryService {
       );
     });
 
+    emitHouseholdEvent(householdId, 'inventory.item.deleted', { entity: 'Item', entityId: itemId });
     return { deleted: true, id: itemId };
   }
 
@@ -510,6 +515,7 @@ export class InventoryService {
 
     const normalizedQty = convertQuantity(dto.quantity, dto.unit, item.defaultUnit);
 
+    emitHouseholdEvent(householdId, 'inventory.lot.added', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.inventoryLot.create({
         data: {
@@ -604,6 +610,7 @@ export class InventoryService {
       }
     }
 
+    emitHouseholdEvent(householdId, 'inventory.lot.updated', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.inventoryLot.update({
         where: { id: lotId },
@@ -671,6 +678,7 @@ export class InventoryService {
       );
     });
 
+    emitHouseholdEvent(householdId, 'inventory.lot.deleted', { entity: 'InventoryLot', entityId: lotId });
     return { deleted: true, id: lotId };
   }
 
@@ -699,6 +707,7 @@ export class InventoryService {
     const now = new Date();
     const consumptionType = dto.type ?? ConsumptionType.CONSUME;
 
+    emitHouseholdEvent(householdId, 'inventory.consumed', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.item.findFirst({
         where: { id: itemId, householdId },
@@ -843,6 +852,7 @@ export class InventoryService {
     lotId: string,
     dto: AdjustLotDto,
   ) {
+    emitHouseholdEvent(householdId, 'inventory.lot.adjusted', { entity: 'Inventory' });
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.inventoryLot.findFirst({
         where: { id: lotId, item: { householdId } },

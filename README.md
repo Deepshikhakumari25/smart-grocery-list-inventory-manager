@@ -6,7 +6,7 @@ AI-enabled household, hostel mess, tiffin service, and café inventory, expiry, 
 
 - `apps/api`: NestJS REST API (`TypeScript` strict mode, Prisma ORM, PostgreSQL, Redis/BullMQ, JWT refresh rotation, Swagger OpenAPI).
 - `apps/ingest`: FastAPI microservice (`Python 3.14`, modular `OcrProvider` & `BarcodeProvider` interfaces, PDF/text receipt parsing, Open Food Facts lookup with resilient fallback).
-- `apps/web`: Next.js 16 PWA frontend (React 19, TypeScript) — dashboard, inventory & FEFO lots, expiry alerts, grocery lists, smart suggestions/restock forecasts, recipes, price history & store comparison, receipt OCR review, barcode scan, notifications, household management, analytics, offline support via service worker.
+- `apps/web`: Next.js 16 PWA frontend (React 19, TypeScript) — dashboard, inventory & FEFO lots, expiry alerts, grocery lists, smart suggestions/restock forecasts, recipes, price history & store comparison, receipt OCR review, barcode scan, notifications, household management, analytics, offline support via service worker, realtime household sync over SSE, and notification delivery workers (in-app + optional SMTP email / Web Push).
 - `infra`: Docker Compose setup for PostgreSQL 16, Redis 7, FastAPI Ingest, and NestJS API.
 - `docs`: Architecture guide and continuation audit.
 - `screenshots/`, `portfolio/`: Playwright-captured app screenshots and LinkedIn/Instagram assets.

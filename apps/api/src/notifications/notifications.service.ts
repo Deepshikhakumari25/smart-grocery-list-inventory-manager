@@ -1,11 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NotificationType, Prisma } from '@prisma/client';
 import { buildPaginatedResponse } from '../common/dto/pagination.dto';
 import { InventoryCalculationService } from '../inventory/inventory-calculation.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
+import { emitHouseholdEvent } from '../realtime/realtime.events';
 import {
   NotificationQueryDto,
+  RegisterPushSubscriptionDto,
+  RemovePushSubscriptionDto,
   UpdateNotificationPreferencesDto,
 } from './dto/notifications.dto';
 
@@ -15,6 +19,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly calculationService: InventoryCalculationService,
     private readonly queueService: QueueService,
+    private readonly configService: ConfigService,
   ) {}
 
   async list(
@@ -70,6 +75,9 @@ export class NotificationsService {
       data: { readAt: new Date() },
     });
 
+    emitHouseholdEvent(householdId, 'notifications.read', {
+      data: { markedRead: result.count },
+    });
     return { markedRead: result.count };
   }
 
@@ -100,9 +108,40 @@ export class NotificationsService {
     });
   }
 
-  async evaluateAndGenerate(householdId: string, userId: string) {
+  /** Current hour (0-23) in an IANA timezone; falls back to UTC on bad tz. */
+  private localHourInTimezone(timezone: string, date: Date): number {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hour: 'numeric',
+        hour12: false,
+      }).formatToParts(date);
+      const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+      return Number.isFinite(hour) ? hour % 24 : date.getUTCHours();
+    } catch {
+      return date.getUTCHours();
+    }
+  }
+
+  async evaluateAndGenerate(
+    householdId: string,
+    userId: string,
+    options: { scheduled?: boolean } = {},
+  ) {
     const now = new Date();
     const dateKey = now.toISOString().slice(0, 10);
+
+    // For scheduled runs, resolve the household timezone once so the daily
+    // digest is only generated at the user's configured local hour.
+    let householdTimezone = 'UTC';
+    let digestDue = true;
+    if (options.scheduled) {
+      const household = await this.prisma.household.findUnique({
+        where: { id: householdId },
+        select: { timezone: true },
+      });
+      householdTimezone = household?.timezone ?? 'UTC';
+    }
 
     const [prefs, expiryBuckets, lowStock, predictions] = await Promise.all([
       this.getPreferences(householdId, userId),
@@ -181,7 +220,12 @@ export class NotificationsService {
       }
     }
 
-    if (prefs.dailyDigestEnabled && candidates.length > 0) {
+    if (options.scheduled && prefs.dailyDigestEnabled) {
+      digestDue =
+        this.localHourInTimezone(householdTimezone, now) === prefs.digestHourUtc;
+    }
+
+    if (prefs.dailyDigestEnabled && digestDue && candidates.length > 0) {
       candidates.push({
         type: NotificationType.DAILY_DIGEST,
         title: `Daily Kitchen Digest (${dateKey})`,
@@ -196,9 +240,10 @@ export class NotificationsService {
     }
 
     let createdCount = 0;
+    const createdIds: string[] = [];
     for (const c of candidates) {
       try {
-        await this.prisma.notification.create({
+        const created = await this.prisma.notification.create({
           data: {
             householdId,
             type: c.type,
@@ -207,8 +252,10 @@ export class NotificationsService {
             dedupeKey: c.dedupeKey,
             metadata: c.metadata,
           },
+          select: { id: true },
         });
         createdCount += 1;
+        createdIds.push(created.id);
       } catch (err) {
         // Ignore P2002 duplicate dedupeKey safely
         if (
@@ -219,17 +266,82 @@ export class NotificationsService {
       }
     }
 
-    const queueJob = await this.queueService.enqueueJob(
-      'notifications',
-      'evaluate',
-      { householdId, createdCount, evaluatedAt: now.toISOString() },
-    );
+    if (createdCount > 0) {
+      emitHouseholdEvent(householdId, 'notifications.generated', {
+        data: { createdCount, evaluatedAt: now.toISOString() },
+      });
+    }
+
+    // Enqueue channel delivery (email/push/in-app audit). When Redis is down
+    // QueueService routes this to the in-process worker via local fallback.
+    const queueJob =
+      createdIds.length > 0
+        ? await this.queueService.enqueueJob('notifications', 'deliver', {
+            notificationIds: createdIds,
+          })
+        : null;
 
     return {
       evaluatedAt: now.toISOString(),
       candidateCount: candidates.length,
       createdCount,
+      createdIds,
       queueJob,
     };
+  }
+
+  // ------------------------------------------------------------------
+  // Web Push subscriptions
+  // ------------------------------------------------------------------
+
+  getVapidPublicKey(): { enabled: boolean; publicKey: string | null } {
+    const publicKey = this.configService.get<string>('vapid.publicKey');
+    const privateKey = this.configService.get<string>('vapid.privateKey');
+    return {
+      enabled: Boolean(publicKey && privateKey),
+      publicKey: publicKey ?? null,
+    };
+  }
+
+  async registerPushSubscription(
+    householdId: string,
+    userId: string,
+    dto: RegisterPushSubscriptionDto,
+  ) {
+    const sub = await this.prisma.pushSubscription.upsert({
+      where: {
+        userId_endpoint: { userId, endpoint: dto.endpoint },
+      },
+      create: {
+        userId,
+        householdId,
+        endpoint: dto.endpoint,
+        p256dh: dto.p256dh,
+        auth: dto.auth,
+        userAgent: dto.userAgent,
+      },
+      update: {
+        householdId,
+        p256dh: dto.p256dh,
+        auth: dto.auth,
+        userAgent: dto.userAgent,
+      },
+    });
+    return { id: sub.id, registered: true };
+  }
+
+  async removePushSubscription(
+    householdId: string,
+    userId: string,
+    dto: RemovePushSubscriptionDto,
+  ) {
+    const result = await this.prisma.pushSubscription.deleteMany({
+      where: {
+        userId,
+        householdId,
+        ...(dto.endpoint ? { endpoint: dto.endpoint } : {}),
+      },
+    });
+    return { removed: result.count };
   }
 }

@@ -25,11 +25,12 @@ export class HealthController {
     }
 
     const queue = await this.queueService.ping();
+    const queueStats = await this.queueService.queueStats();
 
     return {
       status: dbOk ? 'ok' : 'degraded',
       database: dbOk ? 'connected' : 'disconnected',
-      queue,
+      queue: { ...queue, stats: queueStats },
       timestamp: new Date().toISOString(),
     };
   }

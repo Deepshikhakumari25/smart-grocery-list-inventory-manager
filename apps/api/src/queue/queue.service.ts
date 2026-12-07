@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Queue } from 'bullmq';
+import { Queue, Worker, Processor } from 'bullmq';
+import { EventEmitter } from 'events';
 import Redis from 'ioredis';
 
 export interface EnqueuedJobResult {
@@ -14,8 +15,13 @@ export interface EnqueuedJobResult {
 export class QueueService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(QueueService.name);
   private redisClient: Redis | null = null;
+  private workerClient: Redis | null = null;
   private notificationsQueue: Queue | null = null;
+  private readonly workers: Worker[] = [];
+  private readonly localJobEmitter = new EventEmitter();
   private readonly redisEnabled: boolean;
+  private redisHost = 'localhost';
+  private redisPort = 6381;
 
   constructor(private readonly configService: ConfigService) {
     this.redisEnabled =
@@ -28,13 +34,13 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const host = this.configService.get<string>('redis.host') ?? 'localhost';
-    const port = this.configService.get<number>('redis.port') ?? 6381;
+    this.redisHost = this.configService.get<string>('redis.host') ?? 'localhost';
+    this.redisPort = this.configService.get<number>('redis.port') ?? 6381;
 
     try {
       this.redisClient = new Redis({
-        host,
-        port,
+        host: this.redisHost,
+        port: this.redisPort,
         maxRetriesPerRequest: null,
         enableReadyCheck: true,
         lazyConnect: true,
@@ -52,7 +58,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         connection: this.redisClient,
       });
 
-      this.logger.log(`Connected BullMQ QueueService to Redis at ${host}:${port}`);
+      this.logger.log(
+        `Connected BullMQ QueueService to Redis at ${this.redisHost}:${this.redisPort}`,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.warn(
@@ -67,10 +75,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     payload: Record<string, unknown>,
   ): Promise<EnqueuedJobResult> {
+    const fullJobName = `${queueName}:${jobName}`;
     if (this.notificationsQueue) {
       try {
         const job = await this.notificationsQueue.add(
-          `${queueName}:${jobName}`,
+          fullJobName,
           payload,
           {
             removeOnComplete: 50,
@@ -89,12 +98,116 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Local fallback: hand the job to in-process listeners (e.g. the
+    // notification worker running without Redis) so behavior stays consistent.
+    const jobId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    this.localJobEmitter.emit('job', {
+      id: jobId,
+      name: fullJobName,
+      data: payload,
+    });
+
     return {
       queued: true,
       driver: 'local-fallback',
-      jobId: `local-${Date.now()}`,
+      jobId,
       queueName,
     };
+  }
+
+  /**
+   * Register a handler for jobs enqueued while Redis/BullMQ is unavailable.
+   * Returns an unsubscribe function.
+   */
+  onLocalJob(
+    handler: (job: { id: string; name: string; data: Record<string, unknown> }) => void,
+  ): () => void {
+    this.localJobEmitter.on('job', handler);
+    return () => this.localJobEmitter.off('job', handler);
+  }
+
+  /** True when the BullMQ queue is connected and usable. */
+  get queueAvailable(): boolean {
+    return this.notificationsQueue !== null;
+  }
+
+  /**
+   * Create a BullMQ Worker bound to the notifications queue using a dedicated
+   * blocking Redis connection. Returns null when Redis is unavailable —
+   * callers should fall back to onLocalJob().
+   */
+  async createWorker(
+    processor: Processor,
+    opts: { concurrency?: number; attempts?: number } = {},
+  ): Promise<Worker | null> {
+    if (!this.notificationsQueue) return null;
+    try {
+      this.workerClient = new Redis({
+        host: this.redisHost,
+        port: this.redisPort,
+        maxRetriesPerRequest: null,
+        enableReadyCheck: true,
+        lazyConnect: true,
+      });
+      await this.workerClient.connect();
+      const worker = new Worker('smart-grocery-notifications', processor, {
+        connection: this.workerClient,
+        concurrency: opts?.concurrency ?? 4,
+      });
+      worker.on('failed', (job, err) => {
+        this.logger.warn(
+          `Job ${job?.id ?? '?'} (${job?.name ?? '?'}) failed: ${err.message}`,
+        );
+      });
+      worker.on('error', (err) => {
+        this.logger.warn(`Worker error: ${err.message}`);
+      });
+      this.workers.push(worker);
+      return worker;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`BullMQ worker unavailable (${msg}); local mode only.`);
+      return null;
+    }
+  }
+
+  /** Register (or refresh) a repeatable job on the notifications queue. */
+  async scheduleEvery(
+    jobName: string,
+    everyMs: number,
+    payload: Record<string, unknown> = {},
+  ): Promise<boolean> {
+    if (!this.notificationsQueue) return false;
+    try {
+      await this.notificationsQueue.add(jobName, payload, {
+        repeat: { every: everyMs },
+        removeOnComplete: 20,
+        removeOnFail: 50,
+      });
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Failed to schedule repeatable job ${jobName}: ${msg}`);
+      return false;
+    }
+  }
+
+  /** Expose queue counts for health/diagnostics. */
+  async queueStats(): Promise<Record<string, unknown>> {
+    if (!this.notificationsQueue) {
+      return { driver: 'local-fallback', waiting: 0, active: 0, failed: 0 };
+    }
+    try {
+      const counts = await this.notificationsQueue.getJobCounts(
+        'waiting',
+        'active',
+        'failed',
+        'delayed',
+      );
+      return { driver: 'bullmq', ...counts };
+    } catch {
+      return { driver: 'bullmq', error: 'stats unavailable' };
+    }
   }
 
   async ping(): Promise<{ connected: boolean; driver: 'bullmq' | 'local-fallback' }> {
@@ -113,6 +226,21 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async safeClose(): Promise<void> {
+    for (const worker of this.workers.splice(0)) {
+      try {
+        await worker.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.workerClient) {
+      try {
+        await this.workerClient.quit();
+      } catch {
+        this.workerClient.disconnect();
+      }
+      this.workerClient = null;
+    }
     if (this.notificationsQueue) {
       try {
         await this.notificationsQueue.close();

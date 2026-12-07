@@ -1,9 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, Modal, Field } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useRealtime } from '@/lib/realtime';
+import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
 import { AppNotification, NotificationPreferences, Paginated } from '@/lib/types';
 
@@ -17,16 +19,25 @@ function NotificationsPage() {
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [showPrefs, setShowPrefs] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const { householdId } = useAuth();
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await api<Paginated<AppNotification> | AppNotification[]>('/notifications', { query: { limit: 100 } });
       setItems(Array.isArray(res) ? res : res.items ?? []);
-    } catch (e: any) { toast(e.message, 'error'); }
-    finally { setLoading(false); }
+    } catch (e: any) { if (!quiet) toast(e.message, 'error'); }
+    finally { if (!quiet) setLoading(false); }
   }, [toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useRealtime((event) => {
+    if (event.type.startsWith('notifications.') || event.type === 'realtime.resync') {
+      loadRef.current(true);
+    }
+  }, { householdId });
 
   const markRead = async (n: AppNotification) => {
     try {

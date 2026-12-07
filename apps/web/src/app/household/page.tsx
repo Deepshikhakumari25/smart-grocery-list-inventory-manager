@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, Modal, Field } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useRealtime } from '@/lib/realtime';
 import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
 import { Store } from '@/lib/types';
@@ -23,19 +24,27 @@ function HouseholdPage() {
   const [newStore, setNewStore] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!householdId) { setLoading(false); return; }
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!householdId) { if (!quiet) setLoading(false); return; }
+    if (!quiet) setLoading(true);
     const [h, s] = await Promise.allSettled([
       api(`/households/${householdId}`),
       api<Store[]>('/stores'),
     ]);
     if (h.status === 'fulfilled') setDetail(h.value);
     if (s.status === 'fulfilled') setStores(Array.isArray(s.value) ? s.value : []);
-    setLoading(false);
+    if (!quiet) setLoading(false);
   }, [householdId]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useRealtime((event) => {
+    if (event.type.startsWith('household.') || event.type === 'realtime.resync') {
+      loadRef.current(true);
+    }
+  }, { householdId });
 
   const members: Member[] = detail?.members ?? detail?.household?.members ?? [];
   const invitations: Invitation[] = detail?.invitations ?? [];

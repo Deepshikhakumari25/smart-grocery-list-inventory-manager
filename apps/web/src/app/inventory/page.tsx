@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { Card, Badge, EmptyState, Loading, Modal, Field, fmtQty, fmtDate, expiryBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useRealtime } from '@/lib/realtime';
 import { useToast } from '@/lib/toast';
 import { UNITS, InventoryItem, InventoryLot, Paginated } from '@/lib/types';
 
@@ -24,9 +25,9 @@ function InventoryPage() {
   const [form, setForm] = useState<any>({});
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!householdId) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const res = await api<Paginated<InventoryItem>>('/inventory/items', {
         query: { page, limit: 20, search: search || undefined, lowStock: lowOnly || undefined },
@@ -34,13 +35,26 @@ function InventoryPage() {
       setItems(res.items ?? []);
       setTotal(res.meta?.total ?? 0);
     } catch (e: any) {
-      toast(e.message, 'error');
+      if (!quiet) toast(e.message, 'error');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [householdId, page, search, lowOnly, toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Realtime household sync — silent refetch on inventory/receipt changes.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useRealtime((event) => {
+    if (
+      event.type.startsWith('inventory.') ||
+      event.type.startsWith('receipt.') ||
+      event.type === 'realtime.resync'
+    ) {
+      loadRef.current(true);
+    }
+  }, { householdId });
 
   const openCreate = () => {
     setEditing(null);

@@ -24,6 +24,22 @@ export interface AppConfig {
     limit: number;
     authLimit: number;
   };
+  notifications: {
+    evaluateIntervalMs: number;
+  };
+  smtp: {
+    host?: string;
+    port: number;
+    secure: boolean;
+    user?: string;
+    pass?: string;
+    from: string;
+  };
+  vapid: {
+    publicKey?: string;
+    privateKey?: string;
+    subject: string;
+  };
 }
 
 export default (): AppConfig => {
@@ -62,6 +78,24 @@ export default (): AppConfig => {
       ttlMs: Number(process.env.THROTTLE_TTL_MS ?? 60000),
       limit: Number(process.env.THROTTLE_LIMIT ?? 120),
       authLimit: Number(process.env.AUTH_THROTTLE_LIMIT ?? 20),
+    },
+    notifications: {
+      evaluateIntervalMs: Number(
+        process.env.NOTIFICATIONS_EVALUATE_INTERVAL_MS ?? 60 * 60 * 1000,
+      ),
+    },
+    smtp: {
+      host: process.env.SMTP_HOST || undefined,
+      port: Number(process.env.SMTP_PORT ?? 587),
+      secure: (process.env.SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+      user: process.env.SMTP_USER || undefined,
+      pass: process.env.SMTP_PASS || undefined,
+      from: process.env.MAIL_FROM ?? 'Smart Grocery <noreply@localhost>',
+    },
+    vapid: {
+      publicKey: process.env.VAPID_PUBLIC_KEY || undefined,
+      privateKey: process.env.VAPID_PRIVATE_KEY || undefined,
+      subject: process.env.VAPID_SUBJECT ?? 'mailto:admin@localhost',
     },
   };
 };

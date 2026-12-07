@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Delete,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -18,6 +19,8 @@ import { CurrentHousehold } from '../common/decorators/household.decorator';
 import { HouseholdGuard } from '../common/guards/household.guard';
 import {
   NotificationQueryDto,
+  RegisterPushSubscriptionDto,
+  RemovePushSubscriptionDto,
   UpdateNotificationPreferencesDto,
 } from './dto/notifications.dto';
 import { NotificationsService } from './notifications.service';
@@ -91,5 +94,39 @@ export class NotificationsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.notificationsService.evaluateAndGenerate(householdId, userId);
+  }
+
+  @Get('push/vapid-key')
+  @ApiOperation({ summary: 'Get VAPID public key for Web Push (null when disabled)' })
+  getVapidKey() {
+    return this.notificationsService.getVapidPublicKey();
+  }
+
+  @Post('push-subscriptions')
+  @ApiOperation({ summary: 'Register a Web Push subscription for the current user' })
+  registerPushSubscription(
+    @CurrentHousehold('householdId') householdId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: RegisterPushSubscriptionDto,
+  ) {
+    return this.notificationsService.registerPushSubscription(
+      householdId,
+      userId,
+      dto,
+    );
+  }
+
+  @Delete('push-subscriptions')
+  @ApiOperation({ summary: 'Remove Web Push subscription(s) for the current user' })
+  removePushSubscription(
+    @CurrentHousehold('householdId') householdId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: RemovePushSubscriptionDto,
+  ) {
+    return this.notificationsService.removePushSubscription(
+      householdId,
+      userId,
+      dto,
+    );
   }
 }

@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'crypto';
 import { ActivityService } from '../activity/activity.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { emitHouseholdEvent } from '../realtime/realtime.events';
 import {
   ChangeMemberRoleDto,
   CreateHouseholdDto,
@@ -257,6 +258,7 @@ export class HouseholdsService {
       return created;
     });
 
+    emitHouseholdEvent(householdId, 'household.invitation.created', { entityId: invitation.id });
     return {
       invitation,
       invitationToken: rawToken,
@@ -378,6 +380,7 @@ export class HouseholdsService {
         tx,
       );
 
+      emitHouseholdEvent(invitation.householdId, 'household.member.joined', { entityId: member.id });
       return {
         accepted: true,
         householdId: invitation.householdId,
@@ -512,6 +515,7 @@ export class HouseholdsService {
         tx,
       );
 
+      emitHouseholdEvent(householdId, 'household.member.role_changed', { entityId: targetUserId });
       return updated;
     });
   }
@@ -579,6 +583,7 @@ export class HouseholdsService {
       );
     });
 
+    emitHouseholdEvent(householdId, 'household.member.removed', { entityId: targetUserId });
     return { removed: true, userId: targetUserId };
   }
 
@@ -634,6 +639,7 @@ export class HouseholdsService {
         tx,
       );
 
+      emitHouseholdEvent(householdId, 'household.ownership.transferred', { entityId: dto.newOwnerUserId });
       return { transferred: true, newOwner };
     });
   }
